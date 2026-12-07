@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tienda Aurora · Panel POS e Inventario</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: { extend: { fontFamily: { sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'] } } }
+  };
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style type="text/tailwindcss">
+  @layer components {
+    .card { @apply bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-sm; }
+    .input { @apply w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition; }
+    .btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[.98] text-white text-sm font-semibold px-4 py-2.5 shadow-sm shadow-indigo-600/30 transition; }
+    .btn-ghost { @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium px-4 py-2.5 transition; }
+    .badge { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold; }
+    .th { @apply px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 whitespace-nowrap; }
+    .td { @apply px-5 py-3.5 text-sm whitespace-nowrap; }
+    .nav-btn { @apply w-full flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition; }
+    .nav-btn.active { @apply bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300; }
+    .chip { @apply rounded-full border border-slate-200 dark:border-slate-700 px-3.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition; }
+    .chip.active { @apply bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-transparent; }
+  }
+</style>
+<style>
+  body { font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; }
+  @keyframes flashRow { 0% { background: rgba(99,102,241,.25); } 100% { background: transparent; } }
+  .flash { animation: flashRow 2.2s ease-out; }
+  @keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+  .pop { animation: pop .2s ease-out; }
+  @keyframes toastIn { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+  .toast-in { animation: toastIn .25s ease-out; }
+  @keyframes bump { 50% { transform: scale(1.06); } }
+  .bump { animation: bump .45s ease; }
+  .view { display: none; } .view.show { display: block; }
+  ::-webkit-scrollbar { height: 8px; width: 8px; } ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+  .dark ::-webkit-scrollbar-thumb { background: #334155; }
+</style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 antialiased">
+
+<!-- Overlay móvil -->
+<div id="overlay" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden"></div>
+
+<!-- SIDEBAR -->
+<aside id="sidebar" class="fixed inset-y-0 left-0 w-64 z-40 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col -translate-x-full lg:translate-x-0 transition-transform">
+  <div class="flex items-center gap-3 px-6 h-16 border-b border-slate-100 dark:border-slate-800">
+    <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 grid place-items-center text-white shadow-md shadow-indigo-500/30"><i data-lucide="store" class="w-5 h-5"></i></div>
+    <div><p class="font-bold leading-tight">Tienda Aurora</p><p class="text-xs text-slate-400">POS &amp; Inventario</p></div>
+  </div>
+  <nav class="flex-1 p-4 space-y-1">
+    <button class="nav-btn active" data-view="resumen"><i data-lucide="layout-dashboard" class="w-5 h-5"></i>Resumen</button>
+    <button class="nav-btn" data-view="ventas"><i data-lucide="shopping-cart" class="w-5 h-5"></i>Ventas (POS)</button>
+    <button class="nav-btn" data-view="inventario"><i data-lucide="package" class="w-5 h-5"></i>Inventario<span id="navAlert" class="ml-auto hidden badge bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"></span></button>
+    <button class="nav-btn" data-view="clientes"><i data-lucide="users" class="w-5 h-5"></i>Clientes</button>
+  </nav>
+  <div class="p-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+    <button id="themeToggle" class="nav-btn justify-between">
+      <span class="flex items-center gap-3"><i id="themeIcon" data-lucide="moon" class="w-5 h-5"></i><span id="themeLabel">Modo oscuro</span></span>
+      <span class="w-9 h-5 rounded-full bg-slate-200 dark:bg-indigo-600 relative transition"><span class="absolute top-0.5 left-0.5 dark:left-[18px] w-4 h-4 rounded-full bg-white shadow transition-all"></span></span>
+    </button>
+    <div class="flex items-center gap-3 px-1">
+      <div class="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 grid place-items-center text-sm font-bold">MR</div>
+      <div class="leading-tight"><p class="text-sm font-semibold">María Rodríguez</p><p class="text-xs text-slate-400">Gerente de tienda</p></div>
+    </div>
+  </div>
+</aside>
+
+<!-- CONTENIDO -->
+<div class="lg:pl-64 min-h-screen">
+  <header class="sticky top-0 z-20 bg-slate-50/80 dark:bg-slate-950/80 backdrop-blur border-b border-slate-200/70 dark:border-slate-800">
+    <div class="flex items-center gap-3 px-4 sm:px-8 h-16">
+      <button id="menuBtn" class="lg:hidden p-2 -ml-2 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800"><i data-lucide="menu" class="w-5 h-5"></i></button>
+      <div class="min-w-0">
+        <h1 id="pageTitle" class="text-lg sm:text-xl font-bold truncate">Resumen</h1>
+        <p id="pageDate" class="text-xs text-slate-500 dark:text-slate-400 capitalize hidden sm:block"></p>
+      </div>
+      <button id="newSaleBtn" class="btn-primary ml-auto"><i data-lucide="plus" class="w-4 h-4"></i><span>Registrar Venta</span></button>
+    </div>
+  </header>
+
+  <main class="px-4 sm:px-8 py-6 space-y-6 max-w-[1400px]">
+
+    <!-- ===== RESUMEN ===== -->
+    <section id="view-resumen" class="view show space-y-6">
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" id="kpis"></div>
+
+      <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <div class="card p-5 xl:col-span-2">
+          <div class="flex items-start justify-between mb-4">
+            <div><h2 class="font-semibold">Ingresos de los últimos 7 días</h2><p class="text-xs text-slate-500 dark:text-slate-400">Se actualiza con cada venta registrada</p></div>
+            <div class="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-1 text-xs font-semibold">
+              <button id="ctLine" class="px-3 py-1 rounded-md bg-white dark:bg-slate-700 shadow-sm">Líneas</button>
+              <button id="ctBar" class="px-3 py-1 rounded-md text-slate-500 dark:text-slate-400">Barras</button>
+            </div>
+          </div>
+          <div class="h-72"><canvas id="revChart"></canvas></div>
+        </div>
+        <div class="card p-5">
+          <h2 class="font-semibold">Ventas por categoría</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Semana en curso</p>
+          <div class="h-72"><canvas id="catChart"></canvas></div>
+        </div>
+      </div>
+
+      <div class="card overflow-hidden">
+        <div class="p-5 flex flex-col lg:flex-row lg:items-center gap-3 justify-between">
+          <h2 class="font-semibold">Ventas recientes</h2>
+          <div id="tools-resumen"></div>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full" id="tbl-resumen"></table></div>
+      </div>
+    </section>
+
+    <!-- ===== VENTAS ===== -->
+    <section id="view-ventas" class="view space-y-6">
+      <div class="card overflow-hidden">
+        <div class="p-5 flex flex-col lg:flex-row lg:items-center gap-3 justify-between">
+          <div><h2 class="font-semibold">Historial de ventas</h2><p class="text-xs text-slate-500 dark:text-slate-400">Terminal punto de venta · hoy</p></div>
+          <div id="tools-ventas"></div>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full" id="tbl-ventas"></table></div>
+      </div>
+    </section>
+
+    <!-- ===== INVENTARIO ===== -->
+    <section id="view-inventario" class="view space-y-6">
+      <div class="card overflow-hidden">
+        <div class="p-5 flex flex-col lg:flex-row lg:items-center gap-3 justify-between">
+          <div><h2 class="font-semibold">Inventario de productos</h2><p class="text-xs text-slate-500 dark:text-slate-400" id="invSummary"></p></div>
+          <div id="tools-inv"></div>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full" id="tbl-inv"></table></div>
+      </div>
+    </section>
+
+    <!-- ===== CLIENTES ===== -->
+    <section id="view-clientes" class="view space-y-6">
+      <div class="card overflow-hidden">
+        <div class="p-5 flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+          <div><h2 class="font-semibold">Clientes frecuentes</h2><p class="text-xs text-slate-500 dark:text-slate-400">Ordenados por gasto acumulado</p></div>
+          <div class="relative w-full sm:w-72"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i><input id="custSearch" class="input pl-9" placeholder="Buscar cliente…"></div>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full" id="tbl-cust"></table></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- MODAL NUEVA VENTA -->
+<div id="modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4">
+  <div id="modalBg" class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"></div>
+  <div class="card pop relative w-full max-w-md p-6 max-h-[95vh] overflow-y-auto">
+    <div class="flex items-start justify-between mb-5">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-100 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 grid place-items-center"><i data-lucide="receipt" class="w-5 h-5"></i></div>
+        <div><h3 class="font-bold text-lg leading-tight">Nueva venta</h3><p class="text-xs text-slate-500 dark:text-slate-400">Registra una compra en caja</p></div>
+      </div>
+      <button id="modalClose" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><i data-lucide="x" class="w-5 h-5"></i></button>
+    </div>
+    <form id="saleForm" class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium mb-1.5">Producto</label>
+        <select id="fProduct" class="input"></select>
+        <p id="fStockHint" class="text-xs mt-1.5 text-slate-500 dark:text-slate-400"></p>
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="block text-sm font-medium mb-1.5">Cantidad</label>
+          <div class="flex items-stretch">
+            <button type="button" id="qMinus" class="px-3 rounded-l-xl border border-r-0 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"><i data-lucide="minus" class="w-4 h-4"></i></button>
+            <input id="fQty" type="number" min="1" value="1" class="input rounded-none text-center">
+            <button type="button" id="qPlus" class="px-3 rounded-r-xl border border-l-0 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"><i data-lucide="plus" class="w-4 h-4"></i></button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium mb-1.5">Pago</label>
+          <select id="fStatus" class="input"><option>Completado</option><option>Pendiente</option></select>
+        </div>
+      </div>
+      <div>
+        <label class="block text-sm font-medium mb-1.5">Cliente</label>
+        <select id="fCustomer" class="input"></select>
+      </div>
+      <div class="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-4 space-y-1.5 text-sm">
+        <div class="flex justify-between text-slate-500 dark:text-slate-400"><span>Precio unitario</span><span id="sUnit">—</span></div>
+        <div class="flex justify-between text-slate-500 dark:text-slate-400"><span>Cantidad</span><span id="sQty">—</span></div>
+        <div class="flex justify-between pt-2 border-t border-slate-200 dark:border-slate-700 text-base font-bold"><span>Total</span><span id="sTotal" class="text-indigo-600 dark:text-indigo-400">—</span></div>
+      </div>
+      <p id="fError" class="hidden text-sm text-rose-600 dark:text-rose-400 font-medium"></p>
+      <div class="flex gap-3 pt-1">
+        <button type="button" id="modalCancel" class="btn-ghost flex-1">Cancelar</button>
+        <button type="submit" class="btn-primary flex-1"><i data-lucide="check" class="w-4 h-4"></i>Confirmar compra</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- TOASTS -->
+<div id="toasts" class="fixed bottom-4 right-4 z-[60] space-y-2"></div>
+
+<script>
+/* ============ DATOS DE PRUEBA ============ */
+const CATS = {
+  'Electrónica': '#6366f1',
+  'Ropa':        '#ec4899',
+  'Hogar':       '#10b981',
+  'Accesorios':  '#f59e0b'
+};
+const products = [
+  { id: 1,  sku: 'ELE-001', name: 'Audífonos Bluetooth Pro',   cat: 'Electrónica', price: 1299, stock: 24, min: 8 },
+  { id: 2,  sku: 'ELE-002', name: 'Smartwatch Fit 2',          cat: 'Electrónica', price: 2499, stock: 3,  min: 5 },
+  { id: 3,  sku: 'ELE-003', name: 'Cargador Rápido 65W',       cat: 'Electrónica', price: 549,  stock: 41, min: 10 },
+  { id: 4,  sku: 'ELE-004', name: 'Bocina Portátil Mini',      cat: 'Electrónica', price: 899,  stock: 15, min: 6 },
+  { id: 5,  sku: 'ROP-001', name: 'Chamarra de Mezclilla',     cat: 'Ropa',        price: 1190, stock: 12, min: 5 },
+  { id: 6,  sku: 'ROP-002', name: 'Playera Algodón Básica',    cat: 'Ropa',        price: 299,  stock: 4,  min: 15 },
+  { id: 7,  sku: 'ROP-003', name: 'Sudadera con Capucha',      cat: 'Ropa',        price: 749,  stock: 28, min: 8 },
+  { id: 8,  sku: 'HOG-001', name: 'Lámpara LED de Escritorio', cat: 'Hogar',       price: 429,  stock: 19, min: 6 },
+  { id: 9,  sku: 'HOG-002', name: 'Set de Sábanas Queen',      cat: 'Hogar',       price: 899,  stock: 9,  min: 5 },
+  { id: 10, sku: 'HOG-003', name: 'Cafetera Prensa Francesa',  cat: 'Hogar',       price: 379,  stock: 2,  min: 6 },
+  { id: 11, sku: 'ACC-001', name: 'Mochila Urbana',            cat: 'Accesorios',  price: 849,  stock: 17, min: 6 },
+  { id: 12, sku: 'ACC-002', name: 'Cartera de Piel',           cat: 'Accesorios',  price: 459,  stock: 33, min: 8 },
+  { id: 13, sku: 'ACC-003', name: 'Lentes de Sol Polarizados', cat: 'Accesorios',  price: 590,  stock: 21, min: 7 }
+];
+const customers = [
+  { name: 'Mostrador (público general)', email: '—', orders: 0, spent: 0, hidden: true },
+  { name: 'Valeria Hernández',  email: 'valeria.hdz@correo.mx',  orders: 14, spent: 18420 },
+  { name: 'Carlos Mendoza',     email: 'cmendoza@correo.mx',     orders: 9,  spent: 12990 },
+  { name: 'Sofía Ramírez',      email: 'sofia.ramirez@correo.mx', orders: 21, spent: 25310 },
+  { name: 'Diego Castillo',     email: 'diego.castillo@correo.mx', orders: 6,  spent: 7850 },
+  { name: 'Mariana López',      email: 'mariana.lopez@correo.mx', orders: 11, spent: 14230 },
+  { name: 'Andrés Navarro',     email: 'andres.nav@correo.mx',   orders: 4,  spent: 5120 },
+  { name: 'Fernanda Ortega',    email: 'fer.ortega@correo.mx',   orders: 17, spent: 21760 },
+  { name: 'Luis Gutiérrez',     email: 'luis.gtz@correo.mx',     orders: 3,  spent: 2890 }
+];
+const P = id => products.find(p => p.id === id);
+const seed = [
+  [1048, 1, 1, 'Sofía Ramírez',     'Completado', '09:12'],
+  [1047, 7, 2, 'Valeria Hernández', 'Completado', '09:48'],
+  [1046, 3, 3, 'Mostrador (público general)', 'Completado', '10:05'],
+  [1045, 2, 1, 'Fernanda Ortega',   'Pendiente',  '10:31'],
+  [1044, 9, 1, 'Mariana López',     'Completado', '11:02'],
+  [1043, 11, 1,'Carlos Mendoza',    'Completado', '11:40'],
+  [1042, 6, 4, 'Mostrador (público general)', 'Pendiente',  '12:15'],
+  [1041, 4, 1, 'Diego Castillo',    'Completado', '12:50'],
+  [1040, 12, 2,'Andrés Navarro',    'Completado', '13:22']
+];
+const sales = seed.map(([id, pid, qty, cust, status, time]) => ({
+  id, pid, qty, cust, status, time, total: P(pid).price * qty
+})).reverse().reverse();
+let nextId = 1049;
+
+const dayRevBase = [3120, 2840, 3560, 2980, 4210, 3790]; // 6 días anteriores
+const catTotals = { 'Electrónica': 18400, 'Ropa': 9800, 'Hogar': 6200, 'Accesorios': 5100 };
+
+/* ============ UTILIDADES ============ */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const money = n => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(n);
+const isLow = p => p.stock <= p.min;
+const initials = n => n.split(' ').filter(w => /^[A-ZÁÉÍÓÚÑ]/.test(w)).slice(0, 2).map(w => w[0]).join('');
+const todayRevenue = () => sales.reduce((a, s) => a + s.total, 0);
+const palette = ['indigo', 'pink', 'emerald', 'amber', 'sky', 'violet'];
+const tones = {
+  indigo: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300',
+  pink: 'bg-pink-100 text-pink-700 dark:bg-pink-500/20 dark:text-pink-300',
+  emerald: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+  amber: 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300',
+  sky: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
+  violet: 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300'
+};
+const avatar = (n, i) => `<span class="w-9 h-9 rounded-full grid place-items-center text-xs font-bold ${tones[palette[i % palette.length]]}">${initials(n) || '·'}</span>`;
+
+function toast(msg, type = 'ok') {
+  const el = document.createElement('div');
+  const color = type === 'ok' ? 'bg-emerald-600' : type === 'warn' ? 'bg-amber-600' : 'bg-rose-600';
+  el.className = `toast-in ${color} text-white text-sm font-medium rounded-xl shadow-lg px-4 py-3 max-w-xs flex items-start gap-2`;
+  el.innerHTML = `<i data-lucide="${type === 'ok' ? 'check-circle-2' : 'alert-triangle'}" class="w-4 h-4 mt-0.5 shrink-0"></i><span>${msg}</span>`;
+  $('#toasts').appendChild(el); lucide.createIcons();
+  setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = 0; setTimeout(() => el.remove(), 300); }, 3800);
+}
+
+/* ============ KPIs ============ */
+const kpiState = {};
+function animateNumber(el, to, fmt) {
+  const from = kpiState[el.id] ?? 0; kpiState[el.id] = to;
+  const t0 = performance.now(), dur = 700;
+  const step = t => {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = fmt(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function renderKpis() {
+  const rev = todayRevenue(), orders = sales.length, avg = orders ? rev / orders : 0;
+  const lowCount = products.filter(isLow).length;
+  const prev = dayRevBase[5], pct = ((rev - prev) / prev * 100);
+  const trend = pct >= 0
+    ? `<span class="text-emerald-600 dark:text-emerald-400 font-semibold">▲ ${pct.toFixed(1)}%</span>`
+    : `<span class="text-rose-600 dark:text-rose-400 font-semibold">▼ ${Math.abs(pct).toFixed(1)}%</span>`;
+  const defs = [
+    { id: 'kRev', label: 'Ventas del día', icon: 'dollar-sign', tone: 'indigo', val: rev, fmt: money, foot: `${trend} vs. ayer` },
+    { id: 'kOrd', label: 'Pedidos realizados', icon: 'shopping-bag', tone: 'emerald', val: orders, fmt: v => Math.round(v), foot: `${sales.filter(s => s.status === 'Pendiente').length} pendientes de pago` },
+    { id: 'kAvg', label: 'Ticket promedio', icon: 'receipt', tone: 'sky', val: avg, fmt: money, foot: 'por pedido' },
+    { id: 'kLow', label: 'Alertas de stock bajo', icon: 'triangle-alert', tone: 'rose', val: lowCount, fmt: v => Math.round(v), foot: lowCount ? 'productos por reabastecer' : 'todo en orden', alert: lowCount > 0 }
+  ];
+  const box = $('#kpis');
+  if (!box.children.length) {
+    box.innerHTML = defs.map(d => `
+      <div class="card p-5 ${d.alert ? 'ring-1 ring-rose-300 dark:ring-rose-500/40' : ''}" id="${d.id}-card">
+        <div class="flex items-center justify-between">
+          <p class="text-sm font-medium text-slate-500 dark:text-slate-400">${d.label}</p>
+          <span class="relative w-10 h-10 rounded-xl grid place-items-center ${tones[d.tone]}">
+            ${d.id === 'kLow' ? '<span id="kLowPing" class="absolute -top-1 -right-1 flex h-3 w-3"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span><span class="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span></span>' : ''}
+            <i data-lucide="${d.icon}" class="w-5 h-5"></i>
+          </span>
+        </div>
+        <p id="${d.id}" class="text-3xl font-bold mt-3 tracking-tight ${d.alert ? 'text-rose-600 dark:text-rose-400' : ''}">0</p>
+        <p id="${d.id}-foot" class="text-xs text-slate-500 dark:text-slate-400 mt-1"></p>
+      </div>`).join('');
+    lucide.createIcons();
+  }
+  defs.forEach(d => {
+    const el = $('#' + d.id);
+    const changed = kpiState[d.id] !== undefined && kpiState[d.id] !== d.val;
+    animateNumber(el, d.val, d.fmt);
+    $('#' + d.id + '-foot').innerHTML = d.foot;
+    if (changed) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+    if (d.id === 'kLow') {
+      el.classList.toggle('text-rose-600', d.alert); el.classList.toggle('dark:text-rose-400', d.alert);
+      $('#kLowPing').style.display = d.alert ? '' : 'none';
+      $('#kLow-card').classList.toggle('ring-1', d.alert);
+      $('#kLow-card').classList.toggle('ring-rose-300', d.alert);
+    }
+  });
+  const na = $('#navAlert'); na.textContent = lowCount; na.classList.toggle('hidden', !lowCount);
+}
+
+/* ============ GRÁFICOS ============ */
+const dayLabels = (() => {
+  const out = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    out.push(i === 0 ? 'Hoy' : d.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric' }).replace('.', ''));
+  }
+  return out;
+})();
+let revChart, catChart, chartType = 'line';
+const isDark = () => document.documentElement.classList.contains('dark');
+function themeColors() {
+  return { text: isDark() ? '#94a3b8' : '#64748b', grid: isDark() ? 'rgba(148,163,184,.12)' : 'rgba(100,116,139,.12)', card: isDark() ? '#0f172a' : '#ffffff' };
+}
+function buildRevChart() {
+  const c = themeColors();
+  if (revChart) revChart.destroy();
+  const ctx = $('#revChart').getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 300);
+  grad.addColorStop(0, 'rgba(99,102,241,.35)'); grad.addColorStop(1, 'rgba(99,102,241,0)');
+  const data = [...dayRevBase, todayRevenue()];
+  revChart = new Chart(ctx, {
+    type: chartType,
+    data: { labels: dayLabels, datasets: [{
+      label: 'Ingresos', data,
+      borderColor: '#6366f1', backgroundColor: chartType === 'line' ? grad : 'rgba(99,102,241,.85)',
+      fill: true, tension: .4, borderWidth: 3, borderRadius: 8,
+      pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: '#6366f1', pointBorderColor: c.card, pointBorderWidth: 2
+    }] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => ' ' + money(x.parsed.y) }, padding: 10, cornerRadius: 10 } },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: c.text } },
+        y: { beginAtZero: true, grid: { color: c.grid }, border: { display: false }, ticks: { color: c.text, callback: v => '$' + (v / 1000) + 'k' } }
+      }
+    }
+  });
+}
+function buildCatChart() {
+  const c = themeColors();
+  if (catChart) catChart.destroy();
+  catChart = new Chart($('#catChart'), {
+    type: 'doughnut',
+    data: { labels: Object.keys(catTotals), datasets: [{ data: Object.values(catTotals), backgroundColor: Object.keys(catTotals).map(k => CATS[k]), borderColor: c.card, borderWidth: 3, hoverOffset: 8 }] },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '66%',
+      plugins: {
+        legend: { position: 'bottom', labels: { color: c.text, usePointStyle: true, padding: 16 } },
+        tooltip: { padding: 10, cornerRadius: 10, callbacks: { label: x => {
+          const tot = x.dataset.data.reduce((a, b) => a + b, 0);
+          return ` ${x.label}: ${money(x.parsed)} (${(x.parsed / tot * 100).toFixed(1)}%)`;
+        } } }
+      }
+    }
+  });
+}
+function updateCharts() {
+  revChart.data.datasets[0].data = [...dayRevBase, todayRevenue()];
+  revChart.update();
+  catChart.data.datasets[0].data = Object.values(catTotals);
+  catChart.update();
+}
+function setChartType(t) {
+  chartType = t; buildRevChart();
+  const on = 'px-3 py-1 rounded-md bg-white dark:bg-slate-700 shadow-sm', off = 'px-3 py-1 rounded-md text-slate-500 dark:text-slate-400';
+  $('#ctLine').className = t === 'line' ? on : off; $('#ctBar').className = t === 'bar' ? on : off;
+}
+
+/* ============ TABLAS CON BÚSQUEDA + FILTRO ============ */
+const filters = {
+  resumen: { q: '', s: 'Todos', opts: ['Todos', 'Completado', 'Pendiente', 'Stock Bajo'] },
+  ventas:  { q: '', s: 'Todos', opts: ['Todos', 'Completado', 'Pendiente', 'Stock Bajo'] },
+  inv:     { q: '', s: 'Todos', opts: ['Todos', 'Stock Bajo'] }
+};
+function buildTools(key) {
+  const f = filters[key];
+  $('#tools-' + key).innerHTML = `
+    <div class="flex flex-col sm:flex-row gap-3 sm:items-center">
+      <div class="relative sm:w-64"><i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+        <input data-q="${key}" class="input pl-9" placeholder="Buscar…" value="${f.q}"></div>
+      <div class="flex flex-wrap gap-2" data-chips="${key}">
+        ${f.opts.map(o => `<button class="chip ${o === f.s ? 'active' : ''}" data-s="${o}">${o === 'Stock Bajo' ? '⚠ ' : ''}${o}</button>`).join('')}
+      </div>
+    </div>`;
+}
+const statusBadge = s => s === 'Completado'
+  ? `<span class="badge bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"><i data-lucide="check" class="w-3 h-3"></i>Completado</span>`
+  : `<span class="badge bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"><i data-lucide="clock" class="w-3 h-3"></i>Pendiente</span>`;
+const stockBadge = p => p.stock === 0
+  ? `<span class="badge bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">Agotado</span>`
+  : isLow(p)
+    ? `<span class="badge bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"><i data-lucide="triangle-alert" class="w-3 h-3"></i>Stock Bajo</span>`
+    : `<span class="badge bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">En stock</span>`;
+const empty = (cols, msg) => `<tbody><tr><td colspan="${cols}" class="px-5 py-12 text-center text-sm text-slate-400"><i data-lucide="search-x" class="w-8 h-8 mx-auto mb-2 opacity-60"></i>${msg}</td></tr></tbody>`;
+
+let lastNewId = null;
+function salesRows(key, limit) {
+  const f = filters[key], q = f.q.toLowerCase();
+  let list = sales.filter(s => {
+    const p = P(s.pid);
+    const text = `${s.id} ${p.name} ${s.cust} ${p.cat}`.toLowerCase();
+    if (q && !text.includes(q)) return false;
+    if (f.s === 'Completado' || f.s === 'Pendiente') return s.status === f.s;
+    if (f.s === 'Stock Bajo') return isLow(p);   // ventas de productos con stock crítico
+    return true;
+  });
+  if (limit) list = list.slice(0, limit);
+  const head = `<thead class="bg-slate-50/70 dark:bg-slate-800/40"><tr>
+    <th class="th">Pedido</th><th class="th">Producto</th><th class="th">Cliente</th><th class="th">Cant.</th>
+    <th class="th">Total</th><th class="th">Hora</th><th class="th">Estado</th><th class="th"></th></tr></thead>`;
+  if (!list.length) return head + empty(8, 'No se encontraron ventas con esos criterios');
+  return head + `<tbody class="divide-y divide-slate-100 dark:divide-slate-800">` + list.map(s => {
+    const p = P(s.pid);
+    return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 ${s.id === lastNewId ? 'flash' : ''}">
+      <td class="td font-semibold text-indigo-600 dark:text-indigo-400">#V-${s.id}</td>
+      <td class="td"><div class="flex items-center gap-2.5"><span class="w-2.5 h-2.5 rounded-full" style="background:${CATS[p.cat]}"></span><div><p class="font-medium">${p.name}</p><p class="text-xs text-slate-400">${p.cat}</p></div></div></td>
+      <td class="td text-slate-600 dark:text-slate-300">${s.cust}</td>
+      <td class="td">${s.qty}</td>
+      <td class="td font-semibold">${money(s.total)}</td>
+      <td class="td text-slate-500">${s.time}</td>
+      <td class="td">${statusBadge(s.status)}</td>
+      <td class="td text-right">${s.status === 'Pendiente' ? `<button data-complete="${s.id}" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">Marcar pagado</button>` : ''}</td>
+    </tr>`;
+  }).join('') + '</tbody>';
+}
+function invRows() {
+  const f = filters.inv, q = f.q.toLowerCase();
+  const list = products.filter(p => {
+    if (q && !`${p.name} ${p.sku} ${p.cat}`.toLowerCase().includes(q)) return false;
+    if (f.s === 'Stock Bajo') return isLow(p);
+    return true;
+  });
+  const head = `<thead class="bg-slate-50/70 dark:bg-slate-800/40"><tr>
+    <th class="th">Producto</th><th class="th">Categoría</th><th class="th">Precio</th><th class="th w-56">Existencias</th><th class="th">Estado</th><th class="th"></th></tr></thead>`;
+  if (!list.length) return head + empty(6, 'No se encontraron productos');
+  return head + `<tbody class="divide-y divide-slate-100 dark:divide-slate-800">` + list.map(p => {
+    const pct = Math.min(100, p.stock / (p.min * 4) * 100);
+    const bar = isLow(p) ? 'bg-rose-500' : 'bg-emerald-500';
+    return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 ${p.flash ? 'flash' : ''}">
+      <td class="td"><p class="font-medium">${p.name}</p><p class="text-xs text-slate-400">${p.sku}</p></td>
+      <td class="td"><span class="inline-flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full" style="background:${CATS[p.cat]}"></span>${p.cat}</span></td>
+      <td class="td font-semibold">${money(p.price)}</td>
+      <td class="td"><div class="flex items-center gap-3"><span class="w-8 font-semibold ${isLow(p) ? 'text-rose-600 dark:text-rose-400' : ''}">${p.stock}</span>
+        <div class="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full rounded-full ${bar} transition-all duration-700" style="width:${pct}%"></div></div>
+        <span class="text-xs text-slate-400">mín. ${p.min}</span></div></td>
+      <td class="td">${stockBadge(p)}</td>
+      <td class="td text-right"><button data-sell="${p.id}" ${p.stock === 0 ? 'disabled' : ''} class="btn-ghost !py-1.5 !px-3 text-xs disabled:opacity-40 disabled:cursor-not-allowed"><i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i>Vender</button></td>
+    </tr>`;
+  }).join('') + '</tbody>';
+}
+function custRows() {
+  const q = ($('#custSearch').value || '').toLowerCase();
+  const list = customers.filter(c => !c.hidden && `${c.name} ${c.email}`.toLowerCase().includes(q)).sort((a, b) => b.spent - a.spent);
+  const head = `<thead class="bg-slate-50/70 dark:bg-slate-800/40"><tr><th class="th">Cliente</th><th class="th">Correo</th><th class="th">Compras</th><th class="th">Gasto total</th><th class="th">Nivel</th></tr></thead>`;
+  if (!list.length) return head + empty(5, 'Sin resultados');
+  return head + `<tbody class="divide-y divide-slate-100 dark:divide-slate-800">` + list.map((c, i) => {
+    const lvl = c.spent >= 20000 ? ['Oro', 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'] : c.spent >= 10000 ? ['Plata', 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'] : ['Bronce', 'bg-orange-100 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300'];
+    return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 ${c.flash ? 'flash' : ''}">
+      <td class="td"><div class="flex items-center gap-3">${avatar(c.name, customers.indexOf(c))}<span class="font-medium">${c.name}</span></div></td>
+      <td class="td text-slate-500">${c.email}</td><td class="td">${c.orders}</td>
+      <td class="td font-semibold">${money(c.spent)}</td>
+      <td class="td"><span class="badge ${lvl[1]}">${lvl[0]}</span></td></tr>`;
+  }).join('') + '</tbody>';
+}
+function renderTables() {
+  $('#tbl-resumen').innerHTML = salesRows('resumen', 6);
+  $('#tbl-ventas').innerHTML = salesRows('ventas');
+  $('#tbl-inv').innerHTML = invRows();
+  $('#tbl-cust').innerHTML = custRows();
+  const low = products.filter(isLow).length;
+  $('#invSummary').textContent = `${products.length} productos · ${low} con stock bajo · ${products.reduce((a, p) => a + p.stock, 0)} unidades en total`;
+  lucide.createIcons();
+}
+function refreshAll() { renderKpis(); renderTables(); updateCharts(); }
+
+/* ============ MODAL DE VENTA ============ */
+const modal = $('#modal');
+function fillSelects(preselect) {
+  $('#fProduct').innerHTML = products.map(p =>
+    `<option value="${p.id}" ${p.stock === 0 ? 'disabled' : ''}>${p.name} — ${money(p.price)} (${p.stock} disp.)</option>`).join('');
+  $('#fCustomer').innerHTML = customers.map(c => `<option>${c.name}</option>`).join('');
+  if (preselect) $('#fProduct').value = preselect;
+  else { const first = products.find(p => p.stock > 0); if (first) $('#fProduct').value = first.id; }
+}
+function updateSummary() {
+  const p = P(+$('#fProduct').value), qty = Math.max(0, parseInt($('#fQty').value) || 0);
+  $('#sUnit').textContent = money(p.price); $('#sQty').textContent = '× ' + qty; $('#sTotal').textContent = money(p.price * qty);
+  const h = $('#fStockHint'), after = p.stock - qty;
+  h.className = 'text-xs mt-1.5 ' + (after < 0 ? 'text-rose-600 dark:text-rose-400 font-medium' : after <= p.min ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400');
+  h.textContent = after < 0 ? `Solo hay ${p.stock} unidades disponibles` : after <= p.min ? `Quedarán ${after} unidades — llegará a stock bajo` : `Quedarán ${after} unidades en inventario`;
+  $('#fError').classList.add('hidden');
+}
+function openModal(pid) {
+  fillSelects(pid); $('#fQty').value = 1; $('#fStatus').value = 'Completado';
+  updateSummary(); modal.classList.remove('hidden'); modal.classList.add('flex'); lucide.createIcons();
+}
+function closeModal() { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+
+$('#saleForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const p = P(+$('#fProduct').value), qty = parseInt($('#fQty').value);
+  const err = $('#fError');
+  if (!qty || qty < 1) { err.textContent = 'Ingresa una cantidad válida.'; err.classList.remove('hidden'); return; }
+  if (qty > p.stock) { err.textContent = `Stock insuficiente: solo hay ${p.stock} unidades de "${p.name}".`; err.classList.remove('hidden'); return; }
+  const wasLow = isLow(p), cust = $('#fCustomer').value, status = $('#fStatus').value;
+  p.stock -= qty; p.flash = true;
+  catTotals[p.cat] += p.price * qty;
+  const sale = { id: nextId++, pid: p.id, qty, cust, status, total: p.price * qty, time: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }) };
+  sales.unshift(sale); lastNewId = sale.id;
+  const c = customers.find(c => c.name === cust); if (c && !c.hidden) { c.orders++; c.spent += sale.total; c.flash = true; }
+  closeModal(); refreshAll();
+  setTimeout(() => { p.flash = false; if (c) c.flash = false; lastNewId = null; }, 2500);
+  toast(`Venta #V-${sale.id} registrada: ${qty} × ${p.name} — ${money(sale.total)}`);
+  if (!wasLow && isLow(p)) setTimeout(() => toast(`⚠ "${p.name}" quedó con stock bajo (${p.stock})`, 'warn'), 600);
+});
+$('#fProduct').addEventListener('change', () => { $('#fQty').value = 1; updateSummary(); });
+$('#fQty').addEventListener('input', updateSummary);
+$('#qMinus').onclick = () => { $('#fQty').value = Math.max(1, (parseInt($('#fQty').value) || 1) - 1); updateSummary(); };
+$('#qPlus').onclick = () => { $('#fQty').value = (parseInt($('#fQty').value) || 0) + 1; updateSummary(); };
+$('#newSaleBtn').onclick = () => openModal();
+['modalClose', 'modalCancel', 'modalBg'].forEach(id => $('#' + id).addEventListener('click', closeModal));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+/* ============ EVENTOS GLOBALES ============ */
+document.addEventListener('input', e => {
+  const k = e.target.dataset.q;
+  if (k) { filters[k].q = e.target.value; renderTables(); const i = document.querySelector(`[data-q="${k}"]`); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  if (e.target.id === 'custSearch') { $('#tbl-cust').innerHTML = custRows(); lucide.createIcons(); }
+});
+document.addEventListener('click', e => {
+  const chip = e.target.closest('[data-chips] .chip');
+  if (chip) {
+    const k = chip.parentElement.dataset.chips; filters[k].s = chip.dataset.s;
+    buildTools(k); renderTables(); lucide.createIcons();
+  }
+  const sell = e.target.closest('[data-sell]'); if (sell) openModal(+sell.dataset.sell);
+  const comp = e.target.closest('[data-complete]');
+  if (comp) { const s = sales.find(x => x.id === +comp.dataset.complete); s.status = 'Completado'; refreshAll(); toast(`Pedido #V-${s.id} marcado como pagado`); }
+});
+
+/* Navegación */
+const titles = { resumen: 'Resumen', ventas: 'Ventas (POS)', inventario: 'Inventario', clientes: 'Clientes' };
+function go(view) {
+  $$('.view').forEach(v => v.classList.toggle('show', v.id === 'view-' + view));
+  $$('.nav-btn[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  $('#pageTitle').textContent = titles[view]; closeSidebar();
+  if (view === 'resumen') { revChart.resize(); catChart.resize(); }
+  window.scrollTo({ top: 0 });
+}
+$$('.nav-btn[data-view]').forEach(b => b.onclick = () => go(b.dataset.view));
+const openSidebar = () => { $('#sidebar').classList.remove('-translate-x-full'); $('#overlay').classList.remove('hidden'); };
+function closeSidebar() { $('#sidebar').classList.add('-translate-x-full'); $('#overlay').classList.add('hidden'); }
+$('#menuBtn').onclick = openSidebar; $('#overlay').onclick = closeSidebar;
+
+/* Tema claro / oscuro */
+function applyTheme(dark) {
+  document.documentElement.classList.toggle('dark', dark);
+  localStorage.setItem('aurora-theme', dark ? 'dark' : 'light');
+  $('#themeLabel').textContent = dark ? 'Modo claro' : 'Modo oscuro';
+  $('#themeIcon').setAttribute('data-lucide', dark ? 'sun' : 'moon');
+  lucide.createIcons();
+  if (revChart) { buildRevChart(); buildCatChart(); }
+}
+$('#themeToggle').onclick = () => applyTheme(!isDark());
+$('#ctLine').onclick = () => setChartType('line');
+$('#ctBar').onclick = () => setChartType('bar');
+
+/* ============ INICIO ============ */
+$('#pageDate').textContent = new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+['resumen', 'ventas', 'inv'].forEach(buildTools);
+const saved = localStorage.getItem('aurora-theme');
+document.documentElement.classList.toggle('dark', saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches);
+buildRevChart(); buildCatChart();
+applyTheme(isDark());
+renderKpis(); renderTables(); lucide.createIcons();
+</script>
+</body>
+</html>
